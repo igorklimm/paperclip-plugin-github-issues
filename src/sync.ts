@@ -84,19 +84,23 @@ export async function createLink(
     lastCommentSyncAt: null,
   };
 
-  await ctx.state.set({
-    scopeKind: "instance",
-    scopeId: "default",
-    stateKey: linkStateKey(params.paperclipIssueId),
-    value: JSON.stringify(link),
-  });
+  await ctx.state.set(
+    {
+      scopeKind: "instance",
+      scopeId: "default",
+      stateKey: linkStateKey(params.paperclipIssueId),
+    },
+    JSON.stringify(link),
+  );
 
-  await ctx.state.set({
-    scopeKind: "instance",
-    scopeId: "default",
-    stateKey: ghStateKey(params.ghOwner, params.ghRepo, params.ghNumber),
-    value: params.paperclipIssueId,
-  });
+  await ctx.state.set(
+    {
+      scopeKind: "instance",
+      scopeId: "default",
+      stateKey: ghStateKey(params.ghOwner, params.ghRepo, params.ghNumber),
+    },
+    params.paperclipIssueId,
+  );
 
   return link;
 }
@@ -128,12 +132,14 @@ async function updateLink(
   link: IssueLink,
 ): Promise<void> {
   link.lastSyncAt = new Date().toISOString();
-  await ctx.state.set({
-    scopeKind: "instance",
-    scopeId: "default",
-    stateKey: linkStateKey(link.paperclipIssueId),
-    value: JSON.stringify(link),
-  });
+  await ctx.state.set(
+    {
+      scopeKind: "instance",
+      scopeId: "default",
+      stateKey: linkStateKey(link.paperclipIssueId),
+    },
+    JSON.stringify(link),
+  );
 }
 
 /**
@@ -166,7 +172,11 @@ export async function syncFromGitHub(
   }
 
   const newStatus = ghStateToPaperclipStatus(ghIssue.state);
-  await ctx.issues.update(link.paperclipIssueId, { status: newStatus });
+  await ctx.issues.update(
+    link.paperclipIssueId,
+    { status: newStatus as "todo" | "in_progress" | "blocked" | "done" | "cancelled" },
+    link.paperclipCompanyId,
+  );
 
   link.lastGhState = ghIssue.state;
   await updateLink(ctx, link);
@@ -230,9 +240,11 @@ export async function syncCommentsFromGitHub(
     // Skip comments from the sync bot itself (contain the bridge marker)
     if (comment.body.includes("[synced from Paperclip]")) continue;
 
-    await ctx.issues.addComment(link.paperclipIssueId, {
-      body: `**@${comment.user.login}** ([GitHub](${comment.html_url})):\n\n${comment.body}`,
-    });
+    await ctx.issues.createComment(
+      link.paperclipIssueId,
+      `**@${comment.user.login}** ([GitHub](${comment.html_url})):\n\n${comment.body}`,
+      link.paperclipCompanyId,
+    );
     bridged++;
   }
 
