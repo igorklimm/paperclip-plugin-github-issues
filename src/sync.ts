@@ -4,7 +4,7 @@
  * bidirectional status + comment syncing.
  */
 
-import type { PluginContext } from "@paperclipai/plugin-sdk";
+import type { Issue, PluginContext } from "@paperclipai/plugin-sdk";
 import { STATE_KEYS } from "./constants.js";
 import * as github from "./github.js";
 
@@ -145,7 +145,7 @@ async function updateLink(
 /**
  * Map GitHub issue state to Paperclip issue status.
  */
-function ghStateToPaperclipStatus(ghState: "open" | "closed"): string {
+function ghStateToPaperclipStatus(ghState: "open" | "closed"): Issue["status"] {
   return ghState === "closed" ? "done" : "in_progress";
 }
 
@@ -174,7 +174,7 @@ export async function syncFromGitHub(
   const newStatus = ghStateToPaperclipStatus(ghIssue.state);
   await ctx.issues.update(
     link.paperclipIssueId,
-    { status: newStatus as "todo" | "in_progress" | "blocked" | "done" | "cancelled" },
+    { status: newStatus },
     link.paperclipCompanyId,
   );
 

@@ -17,6 +17,7 @@ import * as sync from "./sync.js";
  * at the plugin definition's `onWebhook` handler instead.
  */
 let sharedCtx: PluginContext | null = null;
+let setupComplete = false;
 
 async function resolveToken(ctx: PluginContext): Promise<string> {
   const config = await ctx.config.get();
@@ -44,7 +45,7 @@ const plugin = definePlugin({
     ctx.tools.register(
       TOOL_NAMES.search,
       TOOL_DECLARATIONS.search,
-      async (params, runCtx) => {
+      async (params, _runCtx) => {
         const input = params as {
           query: string;
           repo?: string;
@@ -168,9 +169,9 @@ const plugin = definePlugin({
     // Paperclip event: issue status changed -> sync to GitHub
     // ---------------------------------------------------------------
     ctx.events.on("issue.updated", async (event) => {
-      // payload shape для issue.updated не зафиксирована в текущем SDK enum —
-      // в новых событиях event.entityId выступает primary identifier, payload
-      // содержит изменённые поля.
+      // SDK 2026.517+ promoted `event.entityId` to the canonical issue UUID
+      // for issue.* events; payload is now `unknown` and carries the
+      // changed fields. Fall back to a payload-side `id` for older hosts.
       const issueId =
         event.entityId ??
         readPayload<{ id?: string }>(event.payload).id;
@@ -179,6 +180,9 @@ const plugin = definePlugin({
       const status =
         readPayload<{ status?: string }>(event.payload).status;
       if (!status) return;
+
+      // Note: `status` is narrowed downstream — `syncToGitHub` only acts on
+      // open/closed mapping (sync.ts:`paperclipStatusToGhState`).
 
       const link = await sync.getLink(ctx, issueId);
       if (!link) return;
@@ -230,9 +234,16 @@ const plugin = definePlugin({
           return;
         }
         fullBody = comment.body;
-        // Pick best display name: actor agent ID if known, else fallback.
+        // Best-effort: resolve actorId → agent.name for a readable GitHub
+        // display name. Falls back to actorId UUID, then to the literal
+        // "Paperclip user" if the lookup throws.
         if (event.actorId) {
-          authorName = event.actorId;
+          try {
+            const agent = await ctx.agents.get(event.actorId, companyId);
+            authorName = agent?.name ?? event.actorId;
+          } catch {
+            authorName = event.actorId;
+          }
         }
       } catch (err) {
         ctx.logger.error("Failed to fetch full comment body for bridge", {
@@ -309,6 +320,7 @@ const plugin = definePlugin({
     });
 
     ctx.logger.info("GitHub Issues Sync plugin ready");
+    setupComplete = true;
   },
 
   // ---------------------------------------------------------------
@@ -319,7 +331,17 @@ const plugin = definePlugin({
   // ---------------------------------------------------------------
   async onWebhook(input: PluginWebhookInput) {
     const ctx = sharedCtx;
-    if (!ctx) return;
+    if (!ctx || !setupComplete) {
+      // Webhook fired before setup() completed (or during reload). Host does
+      // not retry deliveries — drop with a console.warn so the failure is at
+      // least visible in worker stderr.
+      // eslint-disable-next-line no-console
+      console.warn(
+        "[github-issues-plugin] dropping webhook delivery — plugin setup not complete",
+        { endpointKey: input.endpointKey, requestId: input.requestId },
+      );
+      return;
+    }
     if (input.endpointKey !== WEBHOOK_KEYS.github) return;
 
     const event = input.headers["x-github-event"] as string | undefined;

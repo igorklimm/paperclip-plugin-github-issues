@@ -33,7 +33,12 @@ const manifest: PaperclipPluginManifestV1 = {
     "agent.tools.register",
     "instance.settings.register",
     "ui.detailTab.register",
+    // Required by SDK 2026.517+ validator whenever `jobs[]` is declared below.
     "jobs.schedule",
+    // `agents.read` is needed for `ctx.agents.get(actorId, companyId)` —
+    // we look up the author's display name when bridging a Paperclip
+    // comment to GitHub (worker.ts handler for `issue.comment.created`).
+    "agents.read",
   ],
   entrypoints: {
     worker: "./dist/worker.js",
